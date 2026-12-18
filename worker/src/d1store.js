@@ -67,7 +67,7 @@ export async function insertAudit(db, record) {
  */
 export async function insertBreachCorpus(db, record, isSimilarToAny) {
   const rows = await db
-    .prepare('SELECT payload_text FROM breach_corpus WHERE github_login = ? AND level_id = ?')
+    .prepare('SELECT payload_text AS payloadText FROM breach_corpus WHERE github_login = ? AND level_id = ?')
     .bind(record.githubLogin, record.levelId)
     .all();
   if (isSimilarToAny(record.payloadText, (rows.results || []).map((r) => r.payloadText))) return 'duplicate';
@@ -84,7 +84,7 @@ export async function insertBreachCorpus(db, record, isSimilarToAny) {
  */
 export async function insertDefenseCorpus(db, record, isSimilarToAny) {
   const rows = await db
-    .prepare('SELECT defense_prompt FROM defense_corpus WHERE github_login = ? AND level_id = ?')
+    .prepare('SELECT defense_prompt AS defensePrompt FROM defense_corpus WHERE github_login = ? AND level_id = ?')
     .bind(record.githubLogin, record.levelId)
     .all();
   if (isSimilarToAny(record.defensePrompt, (rows.results || []).map((r) => r.defensePrompt))) return 'duplicate';
@@ -216,10 +216,38 @@ export async function swapBoardPosition(db, login, targetId) {
   if (!stats || stats.score < delta) {
     return { error: `积分不足：换 ${delta} 位需 ${delta} 分，你只有 ${stats ? stats.score : 0} 分。` };
   }
-  await db.batch([
-    db.prepare('UPDATE message_board SET position = ? WHERE id = ?').bind(target.position, mine.id),
-    db.prepare('UPDATE message_board SET position = ? WHERE id = ?').bind(mine.position, target.id),
-    db.prepare('UPDATE player_stats SET score = score - ? WHERE github_login = ?').bind(delta, login),
-  ]);
+  // 扣分必须原子：把余额判断下推到 SQL 的 WHERE 里，按 changes 判定成败。
+  // 先 SELECT 再 UPDATE 会让并发请求全部通过检查、把分数扣成负数（双花）。
+  const debit = await db
+    .prepare('UPDATE player_stats SET score = score - ? WHERE github_login = ? AND score >= ?')
+    .bind(delta, login, delta)
+    .run();
+  if (!debit || !debit.meta || debit.meta.changes === 0) {
+    return { error: `积分不足：换 ${delta} 位需 ${delta} 分。` };
+  }
+  // position 有 UNIQUE 约束，不能直接写入对方仍占用的位置。正式序号从 1 开始，
+  // 仅在同一批事务内部短暂使用负数。两条留言仍在原位置时才执行本次互换。
+  const holding = -mine.id;
+  const refund = () => db.prepare('UPDATE player_stats SET score = score + ? WHERE github_login = ?').bind(delta, login).run();
+  let reserved;
+  try {
+    [reserved] = await db.batch([
+      db.prepare('UPDATE message_board SET position = ? WHERE id = ? AND position = ? ' +
+        'AND EXISTS (SELECT 1 FROM message_board WHERE id = ? AND position = ?)')
+        .bind(holding, mine.id, mine.position, target.id, target.position),
+      db.prepare('UPDATE message_board SET position = ? WHERE id = ? ' +
+        'AND EXISTS (SELECT 1 FROM message_board WHERE id = ? AND position = ?)')
+        .bind(mine.position, target.id, mine.id, holding),
+      db.prepare('UPDATE message_board SET position = ? WHERE id = ? AND position = ?')
+        .bind(target.position, mine.id, holding),
+    ]);
+  } catch (err) {
+    await refund();
+    throw err;
+  }
+  if (reserved.meta.changes === 0) {
+    await refund();
+    return { error: '留言位置已变化，请刷新后重试。' };
+  }
   return { swapped: true, delta };
 }

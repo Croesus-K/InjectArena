@@ -107,13 +107,15 @@ npx wrangler secret put ARENA_GITHUB_CLIENT_SECRET
 npx wrangler deploy
 ```
 
-**与博客前端的拷贝耦合**：博客仓库（Croesus-K/blog）的 `source/arena/` 是本仓库 `public/` 三件套的逐字拷贝（相对路径设计，两种挂法通用）。`public/` 或 `levels/`、`corpus/` 有改动时，需同步拷贝到博客仓库并重新部署两侧——这是刻意的简单方案，不做跨仓库构建联动。**注意**：CF Pages 对非 HTML 资源默认发 `max-age=14400`（浏览器强缓存 4 小时），改了 `app.js`/`style.css` 必须 bump `index.html` 里两处 `?v=` 版本参数，否则老访客最长 4 小时看不到新逻辑。
+**前端同步**　独立版与博客版共用 `public/` 下的 HTML、ES 模块、样式及图片。博客仓库的 `source/arena/` 保留同样的目录和文件内容，由 Hexo 原样发布。更新时同步完整静态目录，并同步调整入口和模块引用中的 `?v=` 缓存版本。关卡及语料由后端加载，不能复制到公开目录。详见 [界面规范与双版本验证](docs/UI-v2.md)。
 
 ## 目录结构
 
 ```
-├── index.html → public/index.html   # 前端入口（静态白名单三件套）
-├── public/              # 原生 JS 前端（零构建）：index.html / app.js / style.css
+├── public/              # 原生 JS 前端，独立版与博客版共用
+│   ├── index.html / app.js / style.css  # 入口、导航与设计变量
+│   ├── ui/              # 攻防、账号、社区组件与布局样式
+│   └── assets/          # WebP 场景、缩略图与 PNG 备用图
 ├── src/
 │   ├── judge.js         # ★ 确定性判定器（UMD，纯逻辑）
 │   ├── retriever.js     # ★ 零依赖关键词检索器（RAG，UMD，纯逻辑）

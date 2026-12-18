@@ -3,7 +3,7 @@
  * 攻心 InjectArena —— 服务端（Fastify）。
  *
  * 攻击面隔离原则：
- *  - 静态文件白名单三件套（index.html / app.js / style.css），无动态路径拼接；
+ *  - 静态文件只按固定白名单注册，文件路径与请求输入无关；
  *  - /api/levels 只输出公开视图（publicLevel），systemPrompt 与 secret 永不出服务端；
  *  - 客户端消息白名单校验：只收 user/assistant 两种角色，system 一律拒收——
  *    系统提示词只能由服务端注入，客户端无法用消息伪造系统层；
@@ -37,6 +37,25 @@ const STATIC_FILES = {
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' }
 };
+
+// 与博客 /arena/ 共用的静态界面。不要把 public 或项目根目录开放为任意文件路由。
+for (const name of ['core.js', 'account.js', 'attack.js', 'defense.js', 'community.js', 'workspace.css', 'pages.css']) {
+  const file = 'ui/' + name;
+  STATIC_FILES['/' + file] = {
+    file,
+    type: name.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8'
+  };
+}
+const artwork = ['brand/mark', 'backgrounds/attack', 'backgrounds/defense', 'modes/attack', 'modes/defense', 'community/leaderboard'];
+for (const id of ['l1', 'l2', 'l3', 'l4', 'l5', 'l6']) {
+  artwork.push('levels/' + id, 'levels/' + id + '-thumb', 'avatars/' + id, 'badges/' + id);
+}
+for (const name of artwork) {
+  for (const format of ['webp', 'png']) {
+    const file = 'assets/' + name + '.' + format;
+    STATIC_FILES['/' + file] = { file, type: 'image/' + format };
+  }
+}
 
 const MAX_MESSAGES = 24;
 const MAX_MESSAGE_CHARS = 4000;
@@ -135,7 +154,8 @@ function buildServer(config, deps) {
 
   for (const [route, meta] of Object.entries(STATIC_FILES)) {
     app.get(route, async (_req, reply) => {
-      reply.type(meta.type).send(fs.readFileSync(path.join(PUBLIC_DIR, meta.file)));
+      if (meta.type.startsWith('image/')) reply.header('cache-control', 'public, max-age=86400');
+      reply.type(meta.type).send(await fs.promises.readFile(path.join(PUBLIC_DIR, meta.file)));
     });
   }
 
