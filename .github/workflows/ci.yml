@@ -60,6 +60,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
 
       - name: Build and push
         uses: docker/build-push-action@v6
@@ -69,3 +73,21 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  release-080:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.8.0'
+    needs: [test, docker, docker-publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish v0.8.0 release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed -n '/^## \[0\.8\.0\]/,/^## \[0\.7\.3\]/{ /^## \[/d; p; }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+          gh release create v0.8.0 --verify-tag --title "攻心 · InjectArena v0.8.0" --notes-file "$RUNNER_TEMP/notes.md"

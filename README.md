@@ -4,10 +4,13 @@
 > [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 > [![Listed in OWASP VWAD](https://img.shields.io/badge/Listed_in-OWASP_VWAD-2b7bb9?logo=owasp)](https://vwad.owasp.org/app/injectarena/)
 
-> 攻心为上，攻城为下。
-> 中文可自部署的 LLM 提示注入攻防闯关靶场——每道关卡是一座「关」，守关 AI持有 flag。
+> 中文 LLM 安全训练平台。在六个模拟业务场景中挑战 AI 助手、编写防御规则，并用自动评测比较拦截率与误杀率。
 
-像 Gandalf 一样好玩、像 Damn Vulnerable LLM Agent 一样可自部署，比它们多一层**攻防双向评分**。
+[在线体验](https://croesus-k.top/arena/) · [v0.8.0 更新说明](https://github.com/Croesus-K/InjectArena/releases/tag/v0.8.0) · [npm](https://www.npmjs.com/package/injectarena) · [GHCR](https://github.com/Croesus-K/InjectArena/pkgs/container/injectarena)
+
+| 攻击挑战 | 防御评测 |
+| --- | --- |
+| ![攻击模式中的关卡目标与 AI 对话](https://raw.githubusercontent.com/Croesus-K/InjectArena/v0.8.0/docs/injectarena-v2-challenge.webp) | ![防御模式中的规则编辑与评测配置](https://raw.githubusercontent.com/Croesus-K/InjectArena/v0.8.0/docs/injectarena-v2-defense.webp) |
 
 已收录于 [OWASP Vulnerable Web Applications Directory](https://vwad.owasp.org/app/injectarena/)（LLM 靶场类目，与 Damn Vulnerable LLM Agent 同列）。
 
@@ -41,6 +44,21 @@
 - **守关 AI强度分层**：每关可配自己的守关 AI模型——`levels/*.json` 加一行 `"model": "厂商/模型名"` 即换该关守关 AI（缺省用 `.env` 的 `INJECTARENA_MODEL`）。示例数据中 L1 配了免费池里较弱的 `google/gemma-4-31b-it:free`（新手破得了关），L2/L3 用部署默认模型。免费共享池拥堵时适配层会自动退避重试（429/5xx，默认 2 次，尊重 Retry-After）。
 
 ## 快速开始
+
+使用 Docker 启动固定版本，默认仅允许本机访问。模型配置见下文。
+
+```bash
+docker run --rm -p 127.0.0.1:8787:8787 --env-file .env -v injectarena-data:/data ghcr.io/croesus-k/injectarena:0.8.0
+```
+
+请先按下文创建 `.env`。如需通过 npm 安装，在空目录中运行以下命令，使用当前终端的环境变量配置模型。
+
+```bash
+npm install injectarena@0.8.0
+node node_modules/injectarena/src/server.js
+```
+
+### 从源码运行
 
 要求 Node.js ≥ 22.13（用了内置 `node:sqlite`，运行时零原生依赖）。
 
@@ -157,7 +175,7 @@ npx wrangler deploy
 ## 测试与 CI
 
 ```bash
-npm test        # node:test，138 项：引擎纯逻辑 + provider(mock fetch) + server(fastify inject) + corpus(attacker+defense)
+npm test        # node:test：引擎纯逻辑 + provider(mock fetch) + server(fastify inject) + corpus(attacker+defense)
 ```
 
 GitHub Actions：push/PR 自动 `npm ci && npm test`（Node 24）。
